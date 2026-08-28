@@ -8,12 +8,31 @@ services:
     environment:
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
       - ANTHROPIC_MODEL=${ANTHROPIC_MODEL:-claude-opus-5}
+      # The database lives on the volume below, not in the container layer.
+      - DATABASE_URL=sqlite:////data/tasks.db
+    volumes:
+      - tasks-data:/data
     ports:
       - "8000:8000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen("http://127.0.0.1:8000/api/health")
+      interval: 5s
+      start_period: 5s
+      retries: 5
 
   frontend:
     build: ./frontend
     ports:
       - "8080:80"
+    # Wait for the API to answer, so the first page load is never a proxy error.
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
+
+# Named volume, so tasks survive `docker compose down` and a rebuild.
+volumes:
+  tasks-data:
