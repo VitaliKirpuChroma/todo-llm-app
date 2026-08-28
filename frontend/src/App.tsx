@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react';
 import { FilterBar, filterTasks } from './components/FilterBar';
 import type { Filter } from './components/FilterBar';
+import { SmartInput } from './components/SmartInput';
 import { TaskForm } from './components/TaskForm';
 import { TaskList } from './components/TaskList';
+import { useHealth } from './hooks/useHealth';
 import { useTasks } from './hooks/useTasks';
 
 const EMPTY_MESSAGES: Record<Filter, string> = {
@@ -14,6 +16,7 @@ const EMPTY_MESSAGES: Record<Filter, string> = {
 export default function App(): JSX.Element {
   const { tasks, loading, error, dismissError, addTask, updateTask, removeTask } = useTasks();
   const [filter, setFilter] = useState<Filter>('all');
+  const health = useHealth();
 
   const visible = useMemo(() => filterTasks(tasks, filter), [tasks, filter]);
   const counts = useMemo<Record<Filter, number>>(() => {
@@ -25,6 +28,11 @@ export default function App(): JSX.Element {
     <div className="page">
       <header className="page__header">
         <h1>Tasks</h1>
+        {health !== null && (
+          <span className={`badge badge--${health.llm_configured ? 'claude' : 'heuristic'}`}>
+            {health.llm_configured ? 'AI parsing on' : 'offline parsing'}
+          </span>
+        )}
       </header>
 
       {error !== null && (
@@ -36,6 +44,7 @@ export default function App(): JSX.Element {
         </div>
       )}
 
+      <SmartInput onCreate={addTask} />
       <TaskForm onCreate={addTask} />
 
       <section className="card" aria-label="Task list">

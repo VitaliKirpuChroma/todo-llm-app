@@ -33,3 +33,18 @@ export interface TaskUpdate {
   completed?: boolean;
 }
 
+/** Result of `POST /api/tasks/parse` — a suggestion, not a stored task. */
+export interface ParsedTask {
+  title: string;
+  description: string;
+  due_date: string | null;
+  priority: Priority;
+  /** `claude` = parsed by the LLM, `heuristic` = local fallback parser. */
+  source: 'claude' | 'heuristic';
+}
+
+/** Result of `GET /api/health`. */
+export interface Health {
+  status: string;
+  llm_configured: boolean;
+}

@@ -1,4 +1,4 @@
-import type { NewTask, Task, TaskUpdate } from './types';
+import type { Health, NewTask, ParsedTask, Task, TaskUpdate } from './types';
 
 const BASE_URL = '/api';
 
@@ -71,9 +71,12 @@ export const http = {
 
 /** The backend endpoints this app uses. */
 export const tasksApi = {
+  health: (): Promise<Health> => http.get<Health>('/health'),
   list: (): Promise<Task[]> => http.get<Task[]>('/tasks'),
   create: (task: NewTask): Promise<Task> => http.post<Task>('/tasks', task),
   update: (id: number, changes: TaskUpdate): Promise<Task> =>
     http.patch<Task>(`/tasks/${id}`, changes),
   remove: (id: number): Promise<void> => http.delete(`/tasks/${id}`),
+  /** Natural language in, task fields out. Does not create anything. */
+  parse: (text: string): Promise<ParsedTask> => http.post<ParsedTask>('/tasks/parse', { text }),
 };
