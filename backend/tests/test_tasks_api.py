@@ -136,3 +136,18 @@ def test_patch_cannot_null_a_required_field(client):
     task = _create(client)
 
     assert client.patch(f"/api/tasks/{task['id']}", json={"title": None}).status_code == 422
+
+
+def test_patch_with_an_empty_body_is_rejected(client):
+    task = _create(client)
+
+    assert client.patch(f"/api/tasks/{task['id']}", json={}).status_code == 422
+
+
+def test_due_date_without_an_offset_is_rejected(client):
+    """A naive datetime is ambiguous; silently reading it as UTC shifts the task."""
+    response = client.post(
+        "/api/tasks", json={"title": "Pay rent", "due_date": "2026-09-01T15:00:00"}
+    )
+
+    assert response.status_code == 422

@@ -2,10 +2,11 @@
 
 from datetime import datetime, timezone
 from typing import ClassVar
+from zoneinfo import ZoneInfo
 
 import pytest
 
-from app.api.deps import get_task_parser
+from app.api.deps import get_now, get_task_parser
 from app.main import app
 from app.schemas.task import ParsedTask, ParserSource
 from app.services.parsing.base import ParserUnavailableError, TaskParser
@@ -13,6 +14,8 @@ from app.services.parsing.fallback import FallbackTaskParser
 from app.services.parsing.heuristic_parser import HeuristicTaskParser
 
 NOW = datetime(2026, 8, 26, 9, 0, tzinfo=timezone.utc)
+#: Midday UTC, so the same instant is still 2026-08-26 in the Americas.
+PINNED = datetime(2026, 8, 26, 12, 0, tzinfo=timezone.utc)
 
 
 class StubClaudeParser(TaskParser):
@@ -27,6 +30,15 @@ class StubClaudeParser(TaskParser):
         if self._result is None:
             raise ParserUnavailableError("stubbed failure")
         return self._result
+
+
+class UnavailableParser(TaskParser):
+    """A TaskParser that never answers, in either role."""
+
+    source: ClassVar[ParserSource] = "heuristic"
+
+    def parse(self, text: str, now: datetime) -> ParsedTask:
+        raise ParserUnavailableError("stubbed failure")
 
 
 def test_composite_prefers_the_primary_parser():
@@ -57,6 +69,17 @@ def test_composite_skips_the_primary_when_none_is_configured():
     assert parser.parse("buy milk", NOW).source == "heuristic"
 
 
+def test_composite_echoes_the_note_when_the_fallback_fails_too():
+    parser = FallbackTaskParser(StubClaudeParser(), UnavailableParser())
+
+    result = parser.parse("  call the dentist tomorrow at 3pm  ", NOW)
+
+    assert result.source == "heuristic"
+    assert result.title == "call the dentist tomorrow at 3pm"
+    assert result.due_date is None
+    assert result.priority == "medium"
+
+
 @pytest.fixture()
 def heuristic_client(client):
     """The API client with the parser dependency pinned to the offline path."""
@@ -65,6 +88,18 @@ def heuristic_client(client):
     )
     yield client
     app.dependency_overrides.pop(get_task_parser, None)
+
+
+@pytest.fixture()
+def pinned_clock():
+    """Pin the endpoint's clock; UTC stands in for the server's local zone."""
+
+    def clock(zone: ZoneInfo | None) -> datetime:
+        return PINNED.astimezone(zone or timezone.utc)
+
+    app.dependency_overrides[get_now] = lambda: clock
+    yield
+    app.dependency_overrides.pop(get_now, None)
 
 
 def test_parse_endpoint_returns_the_preview(heuristic_client):
@@ -100,6 +135,35 @@ def test_parse_endpoint_rejects_blank_text(heuristic_client):
 def test_parse_endpoint_rejects_unknown_fields(heuristic_client):
     response = heuristic_client.post(
         "/api/tasks/parse", json={"text": "buy milk", "model": "other"}
+    )
+
+    assert response.status_code == 422
+
+
+def test_relative_dates_resolve_in_the_client_timezone(heuristic_client, pinned_clock):
+    """08:00 in New York on the pinned instant, so "tomorrow" is 2026-08-27 there."""
+    response = heuristic_client.post(
+        "/api/tasks/parse",
+        json={"text": "call the dentist tomorrow at 3pm", "timezone": "America/New_York"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["due_date"] == "2026-08-27T15:00:00-04:00"
+
+
+def test_an_unknown_timezone_falls_back_to_the_server_clock(heuristic_client, pinned_clock):
+    response = heuristic_client.post(
+        "/api/tasks/parse",
+        json={"text": "call the dentist tomorrow at 3pm", "timezone": "Mars/Olympus_Mons"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["due_date"] == "2026-08-27T15:00:00Z"
+
+
+def test_parse_endpoint_rejects_an_overlong_timezone(heuristic_client):
+    response = heuristic_client.post(
+        "/api/tasks/parse", json={"text": "buy milk", "timezone": "x" * 65}
     )
 
     assert response.status_code == 422

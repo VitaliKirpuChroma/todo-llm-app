@@ -15,6 +15,10 @@ logger = logging.getLogger(__name__)
 _MAX_TITLE_LENGTH = 200
 _MAX_DESCRIPTION_LENGTH = 2000
 
+#: Adaptive thinking is on by default and its tokens count against max_tokens,
+#: so a small ceiling truncates the answer before the structured output starts.
+_MAX_TOKENS = 16000
+
 _SYSTEM_PROMPT = """\
 You extract task fields from one short note written by the user.
 
@@ -57,7 +61,7 @@ class ClaudeTaskParser(TaskParser):
         try:
             response = self._client.messages.parse(
                 model=self._model,
-                max_tokens=1024,
+                max_tokens=_MAX_TOKENS,
                 system=build_system_prompt(now),
                 messages=[{"role": "user", "content": text}],
                 output_format=ParsedTask,
@@ -73,9 +77,14 @@ class ClaudeTaskParser(TaskParser):
             raise _unavailable("connection failed") from None
         except ValidationError:
             raise _unavailable("response did not match the schema") from None
+        except anthropic.AnthropicError as exc:
+            # Terminal net: any other SDK failure falls back instead of 500ing.
+            raise _unavailable(f"sdk error ({type(exc).__name__})") from None
 
         if response.stop_reason == "refusal":
             raise _unavailable("model refused the request")
+        if response.stop_reason == "max_tokens":
+            raise _unavailable("response truncated before the structured output completed")
         if response.parsed_output is None:
             raise _unavailable("model returned no structured output")
 

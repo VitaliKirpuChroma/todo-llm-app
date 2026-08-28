@@ -8,9 +8,9 @@ from app.services.task_service import TaskNotFoundError, TaskService
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
-_NOT_FOUND = HTTPException(
-    status_code=status.HTTP_404_NOT_FOUND, detail="Task not found"
-)
+def _not_found() -> HTTPException:
+    """A fresh exception per raise site; HTTPException carries per-request state."""
+    return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
 
 
 @router.get("", response_model=list[TaskRead])
@@ -40,7 +40,7 @@ def update_task(
     try:
         return service.update_task(task_id, payload)
     except TaskNotFoundError:
-        raise _NOT_FOUND from None
+        raise _not_found() from None
 
 
 @router.delete("/{task_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -51,4 +51,4 @@ def delete_task(
     try:
         service.delete_task(task_id)
     except TaskNotFoundError:
-        raise _NOT_FOUND from None
+        raise _not_found() from None

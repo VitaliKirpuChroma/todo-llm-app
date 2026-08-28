@@ -7,14 +7,14 @@ import os
 os.environ["DATABASE_URL"] = "sqlite://"
 os.environ["ANTHROPIC_API_KEY"] = ""
 
-import pytest  # noqa: E402
-from fastapi.testclient import TestClient  # noqa: E402
-from sqlalchemy import create_engine  # noqa: E402
-from sqlalchemy.orm import sessionmaker  # noqa: E402
-from sqlalchemy.pool import StaticPool  # noqa: E402
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
-from app.core.database import Base, get_db  # noqa: E402
-from app.main import app  # noqa: E402
+from app.core.database import Base, get_db
+from app.main import app
 
 
 @pytest.fixture()

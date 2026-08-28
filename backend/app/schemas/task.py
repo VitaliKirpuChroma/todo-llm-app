@@ -28,8 +28,15 @@ Title = Annotated[str, BeforeValidator(_strip), Field(min_length=1, max_length=2
 Description = Annotated[str, BeforeValidator(_strip), Field(max_length=2000)]
 FreeText = Annotated[str, BeforeValidator(_strip), Field(min_length=1, max_length=500)]
 
-#: Datetime normalised to naive UTC on the way in.
-StoredDatetime = Annotated[datetime, AfterValidator(to_storage)]
+def _to_utc(value: datetime) -> datetime:
+    """Normalise to storage form. The offset must be explicit, never assumed."""
+    if value.tzinfo is None:
+        raise ValueError("must include a UTC offset")
+    return to_storage(value)
+
+
+#: Datetime normalised to naive UTC on the way in; tz-naive input is rejected.
+StoredDatetime = Annotated[datetime, AfterValidator(_to_utc)]
 #: Datetime tagged as UTC on the way out, so clients get an explicit offset.
 AwareDatetime = Annotated[datetime, AfterValidator(to_api)]
 
@@ -59,6 +66,12 @@ class TaskUpdate(BaseModel):
     due_date: StoredDatetime | None = None
     priority: Priority | None = None
     completed: bool | None = None
+
+    @model_validator(mode="after")
+    def _reject_an_empty_body(self) -> "TaskUpdate":
+        if not self.model_fields_set:
+            raise ValueError("at least one field must be provided")
+        return self
 
     @model_validator(mode="after")
     def _reject_unclearable_nulls(self) -> "TaskUpdate":
@@ -93,19 +106,28 @@ class ParseRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     text: FreeText
+    #: IANA zone name from the client, so "tomorrow at 9am" means their tomorrow.
+    timezone: str | None = Field(default=None, max_length=64)
 
 
+# Doubles as the JSON schema handed to the LLM: the docstring and the field
+# descriptions below are written for the model, because they ship to it. Every
+# field is required and unconstrained - model output is normalised by the
+# parser, not by this schema. Comments like this one are not part of the schema.
 class ParsedTask(BaseModel):
-    """Task fields extracted from free text.
+    """Task fields extracted from the user's note."""
 
-    Doubles as the JSON schema handed to the LLM, so every field is required and
-    unconstrained: model output is normalised by the parser, not by this schema.
-    """
-
-    title: str
-    description: str
-    due_date: datetime | None
-    priority: Priority
+    title: str = Field(description="Concise imperative phrase naming the action")
+    description: str = Field(description="Extra detail the note gives, else an empty string")
+    due_date: datetime | None = Field(
+        description=(
+            "Date and time the note implies, resolved against the provided current "
+            "time; null when none is mentioned"
+        )
+    )
+    priority: Priority = Field(
+        description="high or low only for explicit urgency cues, otherwise medium"
+    )
 
 
 class ParseResult(ParsedTask):

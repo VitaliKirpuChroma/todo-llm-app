@@ -79,6 +79,8 @@ def test_request_uses_structured_output_and_the_injected_clock():
     kwargs = client.messages.kwargs
     assert kwargs["model"] == "claude-opus-5"
     assert kwargs["output_format"] is ParsedTask
+    # Thinking tokens count against this ceiling, so it has to leave real room.
+    assert kwargs["max_tokens"] >= 16000
     assert kwargs["messages"] == [{"role": "user", "content": "call the dentist"}]
     # The prompt anchors relative dates to the caller's clock.
     assert "2026-08-26T09:00" in kwargs["system"]
@@ -101,7 +103,7 @@ def test_naive_due_date_takes_the_clock_timezone():
     naive = ParsedTask(
         title="Call the dentist",
         description="",
-        due_date=datetime(2026, 8, 27, 15, 0),
+        due_date=datetime(2026, 8, 27, 15, 0),  # noqa: DTZ001  (naive on purpose)
         priority="medium",
     )
     parser, _ = _build(_response(naive))
@@ -113,6 +115,13 @@ def test_naive_due_date_takes_the_clock_timezone():
 
 def test_refusal_is_treated_as_unavailable():
     parser, _ = _build(_response(PARSED, stop_reason="refusal"))
+
+    with pytest.raises(ParserUnavailableError):
+        parser.parse("anything", NOW)
+
+
+def test_truncated_response_is_treated_as_unavailable():
+    parser, _ = _build(_response(PARSED, stop_reason="max_tokens"))
 
     with pytest.raises(ParserUnavailableError):
         parser.parse("anything", NOW)
@@ -150,6 +159,15 @@ def test_connection_error_is_translated_to_the_domain_error():
 )
 def test_api_errors_are_translated_to_the_domain_error(error_class, status_code):
     parser, _ = _build(error=_status_error(error_class, status_code))
+
+    with pytest.raises(ParserUnavailableError):
+        parser.parse("anything", NOW)
+
+
+def test_any_other_sdk_error_is_translated_to_the_domain_error():
+    """The terminal `AnthropicError` branch keeps unlisted SDK errors off the 500 path."""
+    response = SimpleNamespace(status_code=200, headers={}, request=SimpleNamespace())
+    parser, _ = _build(error=anthropic.APIResponseValidationError(response, body=None))
 
     with pytest.raises(ParserUnavailableError):
         parser.parse("anything", NOW)

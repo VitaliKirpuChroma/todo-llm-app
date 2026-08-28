@@ -3,10 +3,12 @@
 import logging
 from datetime import datetime
 
-from app.schemas.task import ParseResult
+from app.schemas.task import ParsedTask, ParseResult
 from app.services.parsing.base import ParserUnavailableError, TaskParser
 
 logger = logging.getLogger(__name__)
+
+_MAX_TITLE_LENGTH = 200
 
 
 class FallbackTaskParser:
@@ -30,6 +32,15 @@ class FallbackTaskParser:
             except ParserUnavailableError:
                 logger.info("Falling back to the %s parser", self._fallback.source)
 
-        return ParseResult.from_parsed(
-            self._fallback.parse(text, now), source=self._fallback.source
-        )
+        try:
+            parsed = self._fallback.parse(text, now)
+        except ParserUnavailableError:
+            # Every parser failed; a preview of the raw note still beats a 500.
+            logger.warning("The %s parser failed too; echoing the note", self._fallback.source)
+            parsed = ParsedTask(
+                title=text.strip()[:_MAX_TITLE_LENGTH],
+                description="",
+                due_date=None,
+                priority="medium",
+            )
+        return ParseResult.from_parsed(parsed, source=self._fallback.source)

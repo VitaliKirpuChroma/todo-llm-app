@@ -1,6 +1,9 @@
 """Dependency-injection wiring: the single place that picks concrete implementations."""
 
+from collections.abc import Callable
+from datetime import datetime
 from functools import lru_cache
+from zoneinfo import ZoneInfo
 
 import anthropic
 from fastapi import Depends
@@ -17,6 +20,19 @@ from app.services.task_service import TaskService
 #: Fail fast instead of holding a request open on a slow API.
 _LLM_TIMEOUT_SECONDS = 15.0
 _LLM_MAX_RETRIES = 1
+
+
+#: Reads the current time in a zone; injected so tests can pin it.
+Clock = Callable[[ZoneInfo | None], datetime]
+
+
+def _now(zone: ZoneInfo | None) -> datetime:
+    """Current aware time in `zone`, or the server's local time without one."""
+    return datetime.now(tz=zone) if zone is not None else datetime.now().astimezone()
+
+
+def get_now() -> Clock:
+    return _now
 
 
 def get_task_repository(db: Session = Depends(get_db)) -> TaskRepository:

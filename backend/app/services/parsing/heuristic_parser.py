@@ -5,8 +5,9 @@ API key, not a competitor to the model.
 """
 
 import re
-from datetime import date, datetime, time
-from typing import ClassVar, Pattern
+from datetime import date, datetime, time, timedelta
+from re import Pattern
+from typing import ClassVar
 
 from dateutil.relativedelta import FR, MO, SA, SU, TH, TU, WE, relativedelta
 
@@ -30,16 +31,21 @@ _MAX_TITLE_LENGTH = 200
 
 _NOON_RE = re.compile(r"\b(?:at\s+)?noon\b", re.IGNORECASE)
 _MIDNIGHT_RE = re.compile(r"\b(?:at\s+)?midnight\b", re.IGNORECASE)
-# "at 3pm", "at 15:00", "at 7:30 am"
-_TIME_AT_RE = re.compile(r"\bat\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b", re.IGNORECASE)
+# "at 3pm", "at 15:00", "at 7:30 am". The lookahead demands a meridiem or ":mm",
+# so a bare count ("look at 3 apartments") is not mistaken for a clock time.
+_TIME_AT_RE = re.compile(
+    r"\bat\s+(?=\d{1,2}(?::\d{2}|\s*[ap]m))(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b",
+    re.IGNORECASE,
+)
 # Bare clock times need a meridiem so digits in the task text are left alone.
 _TIME_BARE_RE = re.compile(r"\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b", re.IGNORECASE)
 
 _TOMORROW_RE = re.compile(r"\btomorrow\b", re.IGNORECASE)
 _TONIGHT_RE = re.compile(r"\btonight\b", re.IGNORECASE)
 _TODAY_RE = re.compile(r"\btoday\b", re.IGNORECASE)
+# The qualifier is captured because "next friday" is a week later than "friday".
 _WEEKDAY_RE = re.compile(
-    r"\b(?:(?:next|this|on)\s+)?(" + "|".join(_WEEKDAYS) + r")\b", re.IGNORECASE
+    r"\b(?:(next|this|on)\s+)?(" + "|".join(_WEEKDAYS) + r")\b", re.IGNORECASE
 )
 
 _HIGH_PRIORITY_RE = re.compile(
@@ -51,6 +57,15 @@ _LOW_PRIORITY_RE = re.compile(
 
 _LEADING_FILLER_RE = re.compile(r"^(?:please\s+)?remind me to\s+", re.IGNORECASE)
 _TRIM_CHARS = " \t-–—:;,."
+
+# Punctuation repair for the gaps that cutting recognised phrases leaves behind.
+_SPACE_BEFORE_PUNCT_RE = re.compile(r"\s+([,;:.])")
+_REPEATED_COMMA_RE = re.compile(r",(?:\s*,)+")
+_WORD_RE = re.compile(r"[a-z']+")
+#: A trailing clause made only of these is residue, not part of the title.
+_FILLER_WORDS = frozenset(
+    {"a", "an", "at", "by", "for", "is", "it", "its", "on", "please", "that", "the", "this"}
+)
 
 
 def _take(pattern: Pattern[str], text: str) -> tuple[re.Match | None, str]:
@@ -90,12 +105,14 @@ def _extract_time(text: str) -> tuple[time | None, str]:
     return None, text
 
 
-def _next_weekday(name: str, now: datetime) -> date:
-    """The next occurrence of a weekday; "next monday" on a Monday means +7 days."""
+def _weekday_date(name: str, qualifier: str | None, now: datetime) -> date:
+    """The upcoming occurrence of a weekday; "next" means the one after that."""
     weekday = _WEEKDAYS[name.lower()]
     target = now + relativedelta(weekday=weekday(+1))
     if target.date() == now.date():
         target = now + relativedelta(weekday=weekday(+2))
+    if (qualifier or "").lower() == "next":
+        target += relativedelta(days=7)
     return target.date()
 
 
@@ -115,7 +132,7 @@ def _extract_day(text: str, now: datetime) -> tuple[date | None, time | None, st
 
     match, rest = _take(_WEEKDAY_RE, text)
     if match is not None:
-        return _next_weekday(match.group(1), now), None, rest
+        return _weekday_date(match.group(2), match.group(1), now), None, rest
 
     return None, None, text
 
@@ -130,11 +147,28 @@ def _extract_priority(text: str) -> tuple[Priority, str]:
     return "medium", text
 
 
+def _drop_filler_tail(title: str) -> str:
+    """Drop trailing comma clauses left as residue, such as "..., it is"."""
+    while True:
+        head, comma, tail = title.rpartition(",")
+        words = set(_WORD_RE.findall(tail.lower()))
+        if not comma or not words or not words <= _FILLER_WORDS:
+            return title
+        title = head
+
+
+def _repair(title: str) -> str:
+    """Close the punctuation gaps that cutting recognised phrases opens up."""
+    title = _SPACE_BEFORE_PUNCT_RE.sub(r"\1", title)
+    title = _REPEATED_COMMA_RE.sub(",", title)
+    return _drop_filler_tail(title).strip(_TRIM_CHARS)
+
+
 def _clean_title(remainder: str, original: str) -> str:
     """Tidy what is left after the recognised phrases were removed."""
     for candidate in (remainder, original):
         title = re.sub(r"\s+", " ", candidate).strip()
-        title = _LEADING_FILLER_RE.sub("", title).strip(_TRIM_CHARS)
+        title = _repair(_LEADING_FILLER_RE.sub("", title).strip(_TRIM_CHARS))
         if title:
             return (title[0].upper() + title[1:])[:_MAX_TITLE_LENGTH]
     return "New task"
@@ -154,6 +188,9 @@ class HeuristicTaskParser(TaskParser):
         if day is not None or explicit_time is not None:
             clock = explicit_time or implied_time or _DEFAULT_TIME
             due_date = datetime.combine(day or now.date(), clock, tzinfo=now.tzinfo)
+            if day is None and due_date < now:
+                # A bare time of day means the next time that clock comes round.
+                due_date += timedelta(days=1)
 
         return ParsedTask(
             title=_clean_title(rest, text),
