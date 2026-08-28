@@ -1,0 +1,19 @@
+# One-command start: docker compose up --build
+# Frontend served at http://localhost:8080 (nginx proxies /api to the backend).
+# Reads ANTHROPIC_API_KEY from a root .env file if present; without a key the
+# app still works and natural-language parsing uses the offline fallback.
+services:
+  backend:
+    build: ./backend
+    environment:
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - ANTHROPIC_MODEL=${ANTHROPIC_MODEL:-claude-opus-5}
+    ports:
+      - "8000:8000"
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      - backend
