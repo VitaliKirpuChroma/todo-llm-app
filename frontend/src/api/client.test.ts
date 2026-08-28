@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, tasksApi } from './client';
-import type { Task } from './types';
+import type { ParseResult, Task } from './types';
 
 const fetchMock = vi.fn<typeof fetch>();
 vi.stubGlobal('fetch', fetchMock);
@@ -14,6 +14,14 @@ const task: Task = {
   completed: false,
   created_at: '2026-08-28T10:00:00Z',
   updated_at: '2026-08-28T10:00:00Z',
+};
+
+const parsed: ParseResult = {
+  title: 'Submit taxes',
+  description: '',
+  due_date: null,
+  priority: 'medium',
+  source: 'claude',
 };
 
 /** Minimal stand-in for a `Response`; only what the client actually reads. */
@@ -56,6 +64,62 @@ describe('api client', () => {
 
     expect(error).toBeInstanceOf(ApiError);
     expect(error).toMatchObject({ status: 404, message: 'Task not found' });
+  });
+
+  it('summarises a 422 detail array without echoing the submitted input', async () => {
+    const longTitle = 'x'.repeat(300);
+    fetchMock.mockResolvedValue(
+      respondWith(422, {
+        detail: [
+          {
+            type: 'string_too_long',
+            loc: ['body', 'title'],
+            msg: 'String should have at most 200 characters',
+            input: longTitle,
+          },
+          {
+            type: 'literal_error',
+            loc: ['body', 'priority'],
+            msg: "Input should be 'low', 'medium' or 'high'",
+            input: 'urgent',
+          },
+        ],
+      }),
+    );
+
+    const error = await tasksApi.create({ title: longTitle }).catch((cause: unknown) => cause);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({
+      status: 422,
+      message:
+        'title: String should have at most 200 characters; ' +
+        "priority: Input should be 'low', 'medium' or 'high'",
+    });
+    expect((error as ApiError).message).not.toContain(longTitle);
+  });
+
+  it('falls back to a generic message when the detail is not readable', async () => {
+    fetchMock.mockResolvedValue(respondWith(500, { detail: { unexpected: 'shape' } }));
+
+    const error = await tasksApi.list().catch((cause: unknown) => cause);
+
+    expect(error).toMatchObject({ status: 500, message: 'Request failed (500).' });
+  });
+
+  it('sends the browser time zone alongside the text when parsing', async () => {
+    fetchMock.mockResolvedValue(respondWith(200, { ...parsed }));
+
+    await tasksApi.parse('submit taxes next monday');
+
+    const [, init] = fetchMock.mock.calls[0] ?? [];
+    const body: unknown = JSON.parse(String(init?.body));
+    expect(body).toEqual(
+      expect.objectContaining({
+        text: 'submit taxes next monday',
+        timezone: expect.any(String) as unknown,
+      }),
+    );
   });
 
   it('resolves without reading a body on 204', async () => {

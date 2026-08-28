@@ -55,4 +55,33 @@ describe('TaskItem', () => {
       expect.objectContaining({ title: 'Buy oat milk', priority: 'low' }),
     );
   });
+
+  it('saves when Enter is pressed in the title field', async () => {
+    const user = userEvent.setup();
+    const { onUpdate } = renderItem();
+
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    const titleInput = screen.getByLabelText('Title');
+    await user.clear(titleInput);
+    await user.type(titleInput, 'Buy oat milk{Enter}');
+
+    expect(onUpdate).toHaveBeenCalledWith(
+      task.id,
+      expect.objectContaining({ title: 'Buy oat milk' }),
+    );
+  });
+
+  it('discards the edit when Escape is pressed', async () => {
+    const user = userEvent.setup();
+    const { onUpdate } = renderItem();
+
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    await user.type(screen.getByLabelText('Title'), ' and bread');
+    await user.keyboard('{Escape}');
+
+    expect(onUpdate).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('Title')).not.toBeInTheDocument();
+    expect(screen.getByText('Buy milk')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit' })).toHaveFocus();
+  });
 });

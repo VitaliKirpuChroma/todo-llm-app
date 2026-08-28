@@ -4,6 +4,10 @@ export type Priority = 'low' | 'medium' | 'high';
 
 export const PRIORITIES: readonly Priority[] = ['low', 'medium', 'high'];
 
+/** Length limits the backend enforces; mirrored on the inputs so typing stops first. */
+export const MAX_TITLE_LENGTH = 200;
+export const MAX_PARSE_TEXT_LENGTH = 500;
+
 /** A task as returned by the backend. */
 export interface Task {
   id: number;
@@ -34,7 +38,7 @@ export interface TaskUpdate {
 }
 
 /** Result of `POST /api/tasks/parse` — a suggestion, not a stored task. */
-export interface ParsedTask {
+export interface ParseResult {
   title: string;
   description: string;
   due_date: string | null;

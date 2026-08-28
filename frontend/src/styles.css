@@ -294,6 +294,13 @@ body {
   gap: 8px;
 }
 
+/* The editor is a real form (Enter saves), so it carries the row layout. */
+.task__edit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 .task__checkbox {
   margin-top: 4px;
   width: 16px;

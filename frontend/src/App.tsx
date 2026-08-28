@@ -25,7 +25,7 @@ export default function App(): JSX.Element {
   }, [tasks]);
 
   return (
-    <div className="page">
+    <main className="page">
       <header className="page__header">
         <h1>Tasks</h1>
         {health !== null && (
@@ -60,6 +60,6 @@ export default function App(): JSX.Element {
           />
         )}
       </section>
-    </div>
+    </main>
   );
 }

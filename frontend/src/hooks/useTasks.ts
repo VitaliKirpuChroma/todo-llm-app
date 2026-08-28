@@ -8,7 +8,6 @@ export interface UseTasks {
   /** Message of the most recent failure, or `null`. Rendered as a dismissible banner. */
   error: string | null;
   dismissError: () => void;
-  reload: () => Promise<void>;
   addTask: (task: NewTask) => Promise<void>;
   updateTask: (id: number, changes: TaskUpdate) => Promise<void>;
   removeTask: (id: number) => Promise<void>;
@@ -18,8 +17,9 @@ export interface UseTasks {
  * Owns the task list: loads it once on mount and keeps it in sync by folding
  * each mutation's response into local state (no refetch needed).
  *
- * Mutations record the failure in `error` *and* re-throw, so a caller that has
- * local UI to preserve (e.g. the smart-add preview) can react to it too.
+ * Mutations record the failure in `error` — the single place a failed mutation
+ * is shown — *and* re-throw, so a caller that has local UI to preserve (e.g. the
+ * smart-add preview) can react without repeating the message.
  */
 export function useTasks(): UseTasks {
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -37,7 +37,7 @@ export function useTasks(): UseTasks {
     }
   }, []);
 
-  const reload = useCallback(async (): Promise<void> => {
+  const load = useCallback(async (): Promise<void> => {
     setLoading(true);
     try {
       setTasks(await run(tasksApi.list));
@@ -49,8 +49,8 @@ export function useTasks(): UseTasks {
   }, [run]);
 
   useEffect(() => {
-    void reload();
-  }, [reload]);
+    void load();
+  }, [load]);
 
   const addTask = useCallback(
     async (task: NewTask): Promise<void> => {
@@ -78,5 +78,5 @@ export function useTasks(): UseTasks {
 
   const dismissError = useCallback(() => setError(null), []);
 
-  return { tasks, loading, error, dismissError, reload, addTask, updateTask, removeTask };
+  return { tasks, loading, error, dismissError, addTask, updateTask, removeTask };
 }

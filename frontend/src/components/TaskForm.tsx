@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import type { NewTask, Priority } from '../api/types';
-import { PRIORITIES } from '../api/types';
+import { MAX_TITLE_LENGTH, PRIORITIES } from '../api/types';
 import { fromDateTimeLocal } from '../utils/dates';
 
 interface TaskFormProps {
@@ -43,6 +43,7 @@ export function TaskForm({ onCreate }: TaskFormProps): JSX.Element {
           type="text"
           value={title}
           placeholder="What needs doing?"
+          maxLength={MAX_TITLE_LENGTH}
           onChange={(event) => setTitle(event.target.value)}
         />
       </div>

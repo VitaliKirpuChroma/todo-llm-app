@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { tasksApi, toErrorMessage } from '../api/client';
-import type { NewTask, ParsedTask } from '../api/types';
+import type { NewTask, ParseResult } from '../api/types';
+import { MAX_PARSE_TEXT_LENGTH } from '../api/types';
 import { formatDueDate } from '../utils/dates';
 import { PriorityChip } from './PriorityChip';
 
@@ -15,22 +16,26 @@ const EXAMPLE = 'e.g. remind me to submit taxes next Monday at noon';
 /**
  * The LLM feature: free text -> `POST /api/tasks/parse` -> a preview the user
  * confirms before anything is created.
+ *
+ * Only parse failures are shown here: they belong to this card and reach no
+ * other UI. Failures of `onCreate` are a mutation, and those are reported once
+ * by the app-level error banner.
  */
 export function SmartInput({ onCreate }: SmartInputProps): JSX.Element {
   const [text, setText] = useState('');
-  const [preview, setPreview] = useState<ParsedTask | null>(null);
+  const [preview, setPreview] = useState<ParseResult | null>(null);
   const [status, setStatus] = useState<Status>('idle');
-  const [error, setError] = useState<string | null>(null);
+  const [parseError, setParseError] = useState<string | null>(null);
 
   async function handleParse(): Promise<void> {
     if (text.trim() === '') return;
     setStatus('parsing');
-    setError(null);
+    setParseError(null);
     try {
       setPreview(await tasksApi.parse(text.trim()));
     } catch (cause) {
       // The typed text is left untouched so the user can retry or edit it.
-      setError(toErrorMessage(cause));
+      setParseError(toErrorMessage(cause));
     } finally {
       setStatus('idle');
     }
@@ -39,7 +44,7 @@ export function SmartInput({ onCreate }: SmartInputProps): JSX.Element {
   async function handleAdd(): Promise<void> {
     if (preview === null) return;
     setStatus('creating');
-    setError(null);
+    setParseError(null);
     try {
       await onCreate({
         title: preview.title,
@@ -49,8 +54,9 @@ export function SmartInput({ onCreate }: SmartInputProps): JSX.Element {
       });
       setPreview(null);
       setText('');
-    } catch (cause) {
-      setError(toErrorMessage(cause));
+    } catch {
+      // Already shown in the global banner; keep the preview so a retry costs
+      // nothing, and do not repeat the same message here.
     } finally {
       setStatus('idle');
     }
@@ -58,7 +64,7 @@ export function SmartInput({ onCreate }: SmartInputProps): JSX.Element {
 
   function handleCancel(): void {
     setPreview(null);
-    setError(null);
+    setParseError(null);
   }
 
   const busy = status !== 'idle';
@@ -80,6 +86,7 @@ export function SmartInput({ onCreate }: SmartInputProps): JSX.Element {
           type="text"
           value={text}
           placeholder={EXAMPLE}
+          maxLength={MAX_PARSE_TEXT_LENGTH}
           disabled={busy}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {
@@ -96,14 +103,25 @@ export function SmartInput({ onCreate }: SmartInputProps): JSX.Element {
         </button>
       </div>
 
-      {error !== null && (
+      {/* Kept mounted so screen readers announce the change, not the insertion. */}
+      <p className="visually-hidden" role="status">
+        {status === 'parsing' ? 'Parsing your text…' : ''}
+      </p>
+
+      {parseError !== null && (
         <p className="inline-error" role="alert">
-          {error}
+          {parseError}
         </p>
       )}
 
       {preview !== null && (
-        <div className="preview" aria-label="Parsed task preview">
+        <div
+          className="preview"
+          role="region"
+          aria-live="polite"
+          aria-label="Parsed task preview"
+          aria-busy={status === 'creating'}
+        >
           <div className="preview__header">
             <span className="preview__title">{preview.title}</span>
             <span className={`badge badge--${preview.source}`}>
