@@ -8,7 +8,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.routes import health, tasks
+from app.api.routes import health, parse, tasks
 from app.core.config import get_settings
 from app.core.database import init_db
 
@@ -43,6 +43,7 @@ def create_app() -> FastAPI:
 
     app.include_router(health.router, prefix=API_PREFIX)
     app.include_router(tasks.router, prefix=API_PREFIX)
+    app.include_router(parse.router, prefix=API_PREFIX)
 
     app.add_exception_handler(Exception, unhandled_exception_handler)
     return app

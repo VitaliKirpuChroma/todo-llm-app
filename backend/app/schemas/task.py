@@ -1,4 +1,4 @@
-"""Request/response schemas for tasks."""
+"""Request/response schemas for tasks and for natural-language parsing."""
 
 from datetime import datetime
 from typing import Annotated, Literal
@@ -15,6 +15,7 @@ from pydantic import (
 from app.core.timeutils import to_api, to_storage
 
 Priority = Literal["low", "medium", "high"]
+ParserSource = Literal["claude", "heuristic"]
 
 
 def _strip(value: object) -> object:
@@ -25,6 +26,7 @@ def _strip(value: object) -> object:
 # Title is validated after stripping, so "   " is rejected as empty.
 Title = Annotated[str, BeforeValidator(_strip), Field(min_length=1, max_length=200)]
 Description = Annotated[str, BeforeValidator(_strip), Field(max_length=2000)]
+FreeText = Annotated[str, BeforeValidator(_strip), Field(min_length=1, max_length=500)]
 
 #: Datetime normalised to naive UTC on the way in.
 StoredDatetime = Annotated[datetime, AfterValidator(to_storage)]
@@ -83,3 +85,34 @@ class TaskRead(BaseModel):
     completed: bool
     created_at: AwareDatetime
     updated_at: AwareDatetime
+
+
+class ParseRequest(BaseModel):
+    """Body of POST /api/tasks/parse."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: FreeText
+
+
+class ParsedTask(BaseModel):
+    """Task fields extracted from free text.
+
+    Doubles as the JSON schema handed to the LLM, so every field is required and
+    unconstrained: model output is normalised by the parser, not by this schema.
+    """
+
+    title: str
+    description: str
+    due_date: datetime | None
+    priority: Priority
+
+
+class ParseResult(ParsedTask):
+    """A ParsedTask plus the parser that produced it (response of /api/tasks/parse)."""
+
+    source: ParserSource
+
+    @classmethod
+    def from_parsed(cls, parsed: ParsedTask, source: ParserSource) -> "ParseResult":
+        return cls(**parsed.model_dump(), source=source)
